@@ -226,31 +226,31 @@ impl Table {
         // #6326: text typed into a new cell gets the font formatting of the cell it was copied
         // from, as in Word: that of the first character of the source cell's first paragraph (its
         // mark when it's empty), never a link, revision mark or symbol's own font.
-        // The paragraph formatting comes along too, as in Word: a new row's cells keep the
-        // source cells' style, alignment, indents and spacing (a table converted from a PDF has
-        // its own "Table Paragraph" ones), never a tracked change, page break, drop cap or frame.
         for (nc, c) in row.cells.iter_mut().zip(&src.cells) {
-            let first = c.blocks.iter().find_map(|b| b.as_para());
-            let mark = first.map(|p| p.props_at(0).formatting().without_symbol());
-            let props = first.map(|p| {
-                let mut props = p.props.clone();
-                props.fmt_change = None;
-                props.num_change = None;
-                props.page_break_before = None;
-                props.drop_cap = None;
-                props.drop_cap_margin = None;
-                props.drop_cap_distance = None;
-                props.drop_cap_font = None;
-                props.frame = None;
-                props
-            });
+            let mark = c.blocks.iter().find_map(|b| b.as_para()).map(|p| p.props_at(0).formatting().without_symbol());
+            if let Some(mark) = mark
+                && let Some(crate::Block::Para(p)) = nc.blocks.first_mut().map(std::sync::Arc::make_mut)
+            {
+                p.mark = mark;
+            }
+        }
+        // WordCraft Plus: the paragraph formatting comes along too, as in Word: a new row's cells
+        // keep the source cells' style, alignment, indents and spacing (a table converted from a
+        // PDF has its own "Table Paragraph" ones), never a tracked change, page break, drop cap or
+        // frame. A separate step, so it leaves WordCraft's own font code above untouched.
+        for (nc, c) in row.cells.iter_mut().zip(&src.cells) {
+            let Some(src_para) = c.blocks.iter().find_map(|b| b.as_para()) else { continue };
+            let mut props = src_para.props.clone();
+            props.fmt_change = None;
+            props.num_change = None;
+            props.page_break_before = None;
+            props.drop_cap = None;
+            props.drop_cap_margin = None;
+            props.drop_cap_distance = None;
+            props.drop_cap_font = None;
+            props.frame = None;
             if let Some(crate::Block::Para(p)) = nc.blocks.first_mut().map(std::sync::Arc::make_mut) {
-                if let Some(mark) = mark {
-                    p.mark = mark;
-                }
-                if let Some(props) = props {
-                    p.props = props;
-                }
+                p.props = props;
             }
         }
         self.rows.insert(at.min(self.rows.len()), row);
