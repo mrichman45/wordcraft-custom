@@ -226,12 +226,31 @@ impl Table {
         // #6326: text typed into a new cell gets the font formatting of the cell it was copied
         // from, as in Word: that of the first character of the source cell's first paragraph (its
         // mark when it's empty), never a link, revision mark or symbol's own font.
+        // The paragraph formatting comes along too, as in Word: a new row's cells keep the
+        // source cells' style, alignment, indents and spacing (a table converted from a PDF has
+        // its own "Table Paragraph" ones), never a tracked change, page break, drop cap or frame.
         for (nc, c) in row.cells.iter_mut().zip(&src.cells) {
-            let mark = c.blocks.iter().find_map(|b| b.as_para()).map(|p| p.props_at(0).formatting().without_symbol());
-            if let Some(mark) = mark
-                && let Some(crate::Block::Para(p)) = nc.blocks.first_mut().map(std::sync::Arc::make_mut)
-            {
-                p.mark = mark;
+            let first = c.blocks.iter().find_map(|b| b.as_para());
+            let mark = first.map(|p| p.props_at(0).formatting().without_symbol());
+            let props = first.map(|p| {
+                let mut props = p.props.clone();
+                props.fmt_change = None;
+                props.num_change = None;
+                props.page_break_before = None;
+                props.drop_cap = None;
+                props.drop_cap_margin = None;
+                props.drop_cap_distance = None;
+                props.drop_cap_font = None;
+                props.frame = None;
+                props
+            });
+            if let Some(crate::Block::Para(p)) = nc.blocks.first_mut().map(std::sync::Arc::make_mut) {
+                if let Some(mark) = mark {
+                    p.mark = mark;
+                }
+                if let Some(props) = props {
+                    p.props = props;
+                }
             }
         }
         self.rows.insert(at.min(self.rows.len()), row);
@@ -756,6 +775,32 @@ mod tests {
         assert_eq!(t.rows.len(), 2);
         t.delete_row(99);
         t.delete_col(99);
+    }
+
+    /// A new row's cells keep the source cells' paragraph formatting (style, alignment, indent,
+    /// spacing), as in Word, but not a tracked change or a page break.
+    #[test]
+    fn insert_row_keeps_the_source_cells_paragraph_formatting() {
+        let mut props = crate::ParaProps {
+            style: Some("TableParagraph".into()),
+            align: Some(crate::props::Align::Center),
+            indent_left: Some(5.45),
+            page_break_before: Some(true),
+            ..Default::default()
+        };
+        props.line_spacing = Some(crate::props::LineSpacing::Multiple(1.0));
+        let mut p = Paragraph::with_text("A", crate::CharProps::default());
+        p.props = props.clone();
+        let mut t = Table::new(2, 2, 200.0);
+        t.rows[0].cells[0].blocks = vec![para_block(p)];
+        t.insert_row(1, 0);
+        let got = t.rows[1].cells[0].blocks[0].as_para().map(|p| p.props.clone()).unwrap();
+        assert_eq!(got.style.as_deref(), Some("TableParagraph"));
+        assert_eq!(got.align, Some(crate::props::Align::Center));
+        assert_eq!(got.indent_left, Some(5.45));
+        assert_eq!(got.line_spacing, props.line_spacing);
+        assert_eq!(got.page_break_before, None);
+        assert_eq!(t.rows[1].cells[0].blocks[0].as_para().map(|p| p.text.clone()), Some(String::new()), "no text comes along");
     }
 
     /// #6326: a new row's empty cells type in the font formatting of the cells it was copied

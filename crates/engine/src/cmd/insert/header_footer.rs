@@ -22,6 +22,12 @@ fn slot_of_mut(slot: wordcraft_layout::HfSlot, set: &mut wordcraft_doc::section:
 /// The header (or footer) shown on the caret's page/section (including an inherited one from an
 /// earlier section), or a newly created one in the caret's section if none exists yet (#5855).
 pub(super) fn shown_or_create_hf_part(s: &mut Session, header: bool) -> u32 {
+    shown_hf_part(s, header).unwrap_or_else(|| hf_part(s, header))
+}
+
+/// The header (or footer) shown on the caret's page/section, including one inherited from an
+/// earlier section; `None` when there is none.
+pub(crate) fn shown_hf_part(s: &mut Session, header: bool) -> Option<u32> {
     let sec = crate::cmd::page::hf_section_of_focus(s);
     let slot = {
         let layout = s.layout();
@@ -29,16 +35,12 @@ pub(super) fn shown_or_create_hf_part(s: &mut Session, header: bool) -> u32 {
         page.and_then(|pg| layout.pages.get(pg)).map(|pg| pg.hf_slot).unwrap_or_default()
     };
     let sections = s.doc.sections();
-    if let Some(id) = sections
+    sections
         .iter()
         .take(sec + 1)
         .rev()
         .find_map(|(_, sp)| slot_of(slot, if header { &sp.headers } else { &sp.footers }))
         .filter(|id| s.doc.parts.contains_key(id))
-    {
-        return id;
-    }
-    hf_part(s, header)
 }
 
 /// The header (or footer) of the caret's section in the slot the caret's page uses (first page,
@@ -88,6 +90,10 @@ fn three_column_hf(s: &Session, style: &str) -> wordcraft_doc::Blocks {
 pub(super) fn header_footer(s: &mut Session, v: &Value, header: bool) -> CmdResult {
     let id = hf_part(s, header);
     let style = if header { "Header" } else { "Footer" };
+    if let Some(name) = p::str(v, "gallery") {
+        crate::cmd::hf_gallery::fill_from_gallery(s, id, header, name)?;
+        return Ok(json!({"story": id}));
+    }
     if let Some(text) = p::str(v, "text") {
         let blocks = text.split('\n').map(|l| para_block(Paragraph::with_text(l, CharProps::default()).styled(style))).collect();
         s.doc.set_story(StoryRef::Part(id), blocks)?;

@@ -21,6 +21,7 @@ pub mod font;
 pub mod format;
 pub mod index;
 pub mod ink_shape;
+pub mod hf_gallery;
 pub mod insert;
 pub mod inspector;
 pub mod lists;
@@ -108,6 +109,7 @@ pub fn registry() -> Registry {
     v.extend(tools::specs());
     v.extend(templates::specs());
     v.extend(user_templates::specs());
+    v.extend(hf_gallery::specs());
     v.extend(protect::specs());
     v.extend(speech::specs());
     v.extend(controls::specs());

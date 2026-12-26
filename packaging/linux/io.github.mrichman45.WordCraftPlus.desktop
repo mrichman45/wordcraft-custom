@@ -1,0 +1,20 @@
+[Desktop Entry]
+Type=Application
+Name=WordCraft Plus
+GenericName=Word Processor
+Comment=WordCraft with saved header/footer galleries and Word-style table editing
+Exec=wordcraft-plus %F
+TryExec=wordcraft-plus
+Icon=io.github.mrichman45.WordCraftPlus
+Terminal=false
+StartupNotify=true
+StartupWMClass=io.github.mrichman45.WordCraftPlus
+Categories=Office;WordProcessor;
+Keywords=word;processor;document;docx;writer;text;letter;report;
+MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.ms-word.document.macroEnabled.12;application/vnd.openxmlformats-officedocument.wordprocessingml.template;application/vnd.ms-word.template.macroEnabled.12;application/msword;application/msword-template;application/vnd.oasis.opendocument.text;application/rtf;text/rtf;text/markdown;text/x-tex;text/html;
+Actions=update;
+
+[Desktop Action update]
+Name=Update WordCraft Plus
+Icon=system-software-update
+Exec=wordcraft-plus-update

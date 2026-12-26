@@ -167,11 +167,28 @@ pub(crate) fn dispatch(s: &mut Session, id: &str, mutates: bool, run: fn(&mut Se
     {
         return r;
     }
+    // Backspace or Delete over rows and on past the table (or from above it into its rows)
+    // deletes those rows, as in Word, not just their text.
+    if matches!(id, "text.delete" | "text.backspace")
+        && let Some(r) = super::table::delete_rows_across(s)
+    {
+        return r;
+    }
     // Delete (and Backspace that doesn't delete them) empties whole cells to one paragraph each,
     // as in Word (#2802).
     if matches!(id, "text.delete" | "text.backspace" | "text.deleteWordBack" | "text.deleteWordForward")
         && let Some(r) = super::table::clear_cells(s)
     {
+        return r;
+    }
+    // A column width change never leaves a column narrower than its longest word, nor pushes a
+    // table that fitted the margins past them.
+    if super::table::WIDTH_COMMANDS.contains(&id) {
+        let before = super::table::width_snapshot(s);
+        let r = run(s, v);
+        if r.is_ok() {
+            super::table::keep_widths_sane(s, &before, id == "table.resizeDrag");
+        }
         return r;
     }
     let Some(segs) = s.column_segments().map(<[(Pos, Pos)]>::to_vec) else { return run(s, v) };

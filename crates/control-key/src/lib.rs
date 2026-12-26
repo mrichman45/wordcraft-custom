@@ -42,11 +42,11 @@ fn platform_settings_dir() -> Option<PathBuf> {
 
 fn platform_settings_dir_for(mut env: impl FnMut(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
     if cfg!(target_os = "macos") {
-        env("HOME").map(|h| PathBuf::from(h).join("Library/Application Support/WordCraft"))
+        env("HOME").map(|h| PathBuf::from(h).join("Library/Application Support/WordCraft Plus"))
     } else if cfg!(windows) {
-        env("APPDATA").map(|a| PathBuf::from(a).join("WordCraft"))
+        env("APPDATA").map(|a| PathBuf::from(a).join("WordCraft Plus"))
     } else {
-        env("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| env("HOME").map(|h| PathBuf::from(h).join(".config"))).map(|c| c.join("wordcraft"))
+        env("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| env("HOME").map(|h| PathBuf::from(h).join(".config"))).map(|c| c.join("wordcraft-plus"))
     }
 }
 
@@ -124,7 +124,7 @@ mod tests {
         })
         .expect("settings_dir should return Some when platform env var is set");
         let default_name = default_dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        assert!(default_name == "wordcraft" || default_name == "WordCraft", "{}", default_dir.display());
+        assert!(default_name == "wordcraft-plus" || default_name == "WordCraft Plus", "{}", default_dir.display());
         assert_eq!(settings_dir_with(None, |_| None), None);
 
         let override_dir = settings_dir_with(None, |key| (key == "WORDCRAFT_PROFILE_DIR").then(|| "/tmp/profile".into()));

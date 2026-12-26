@@ -29,6 +29,9 @@ pub(crate) fn open(app: &mut WordApp, name: &str, _params: &Value, parent: Optio
             Some(open_field_code(app, &ctx, parent, Some(field.instr.clone())))
         }
         "tableCellMargins" => open_cell_margins(app, &ctx, parent),
+        "deleteCells" => Some(open_delete_cells(app, &ctx, parent)),
+        "saveHeaderToGallery" => Some(open_save_hf(app, &ctx, parent, true)),
+        "saveFooterToGallery" => Some(open_save_hf(app, &ctx, parent, false)),
         _ => None,
     }
 }
@@ -215,5 +218,66 @@ fn settle_cell_margins(app: &mut WordApp, _: &Context, id: DialogId) -> Settle {
         }
         let params: Value = json!({"top": sent[0], "left": sent[1], "bottom": sent[2], "right": sent[3]});
         app.run("table.cellMargins", params).map(|_| ())
+    })
+}
+
+/// Create New Building Block for the Header or Footer gallery: a name, a category and a
+/// description; OK saves the selection (or the whole header) for every document.
+fn open_save_hf(app: &mut WordApp, ctx: &Context, parent: Option<DialogId>, header: bool) -> DialogId {
+    let key = if header { "saveHeaderToGallery" } else { "saveFooterToGallery" };
+    let fields = DialogFields::from_pairs([("name", ""), ("category", wordcraft_engine::cmd::hf_gallery::DEFAULT_CATEGORY), ("description", "")]);
+    let dialog = HostedParamDialog::new(ctx, key, fields, move |fields| {
+        let ready = fields.text("name").is_some_and(|n| !n.trim().is_empty());
+        let gallery = if header { tl!("Headers") } else { tl!("Footers") };
+        let params = vec![
+            Param::new("name", tl!("Name").to_string(), ParamKind::text("")).max_chars(120).field_chars(38),
+            Param::new("category", tl!("Category").to_string(), ParamKind::text(wordcraft_engine::cmd::hf_gallery::DEFAULT_CATEGORY)).max_chars(120).field_chars(38),
+            Param::new("description", tl!("Description").to_string(), ParamKind::text("")).max_chars(120).field_chars(38),
+        ];
+        ParamDialog::command(key, format!("{} – {}", tl!("Create New Building Block"), gallery), params)
+            .values(Bind::bound(fields))
+            .ok_enabled(ready)
+            .alt_resets(false)
+    });
+    open_hosted(app, parent, dialog, if header { settle_save_header } else { settle_save_footer })
+}
+
+fn settle_save_header(app: &mut WordApp, _: &Context, id: DialogId) -> Settle {
+    settle_save_hf(app, id, true)
+}
+
+fn settle_save_footer(app: &mut WordApp, _: &Context, id: DialogId) -> Settle {
+    settle_save_hf(app, id, false)
+}
+
+fn settle_save_hf(app: &mut WordApp, id: DialogId, header: bool) -> Settle {
+    settle_with(app, id, |app, result| {
+        let text = |k: &str| result.fields.text(k).unwrap_or_default().trim().to_string();
+        let command = if header { "insert.saveHeaderToGallery" } else { "insert.saveFooterToGallery" };
+        app.run(command, json!({"name": text("name"), "category": text("category"), "description": text("description")})).map(|_| ())
+    })
+}
+
+/// Delete Cells, as in Word (Table Layout › Delete › Delete Cells…, and Backspace over some
+/// cells): where the cells around the deleted ones go.
+fn open_delete_cells(app: &mut WordApp, ctx: &Context, parent: Option<DialogId>) -> DialogId {
+    let fields = DialogFields::from_pairs([("shift", "left")]);
+    let dialog = HostedParamDialog::new(ctx, "deleteCells", fields, |fields| {
+        let choices = vec![
+            ("left".to_string(), Label::from(tl!("Shift cells left").to_string())),
+            ("up".to_string(), Label::from(tl!("Shift cells up").to_string())),
+            ("row".to_string(), Label::from(tl!("Delete entire row").to_string())),
+            ("column".to_string(), Label::from(tl!("Delete entire column").to_string())),
+        ];
+        let params = vec![Param::new("shift", String::new(), ParamKind::radio(choices, Some("left".into())))];
+        ParamDialog::command("deleteCells", tl!("Delete Cells").to_string(), params).values(Bind::bound(fields)).alt_resets(false)
+    });
+    open_hosted(app, parent, dialog, settle_delete_cells)
+}
+
+fn settle_delete_cells(app: &mut WordApp, _: &Context, id: DialogId) -> Settle {
+    settle_with(app, id, |app, result| {
+        let shift = result.fields.text("shift").unwrap_or_else(|| "left".into());
+        app.run("table.deleteCells", json!({"shift": shift})).map(|_| ())
     })
 }

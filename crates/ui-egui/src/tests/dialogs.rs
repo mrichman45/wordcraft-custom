@@ -724,3 +724,57 @@ fn find_next_after_an_edit_keeps_the_nav_pane_highlights_and_results() {
     assert_eq!(found_count(&mut h), 3, "the refreshed matches are still the pane's");
     assert!(h.query_by_label("3 results").is_some(), "the Results tab lists them");
 }
+
+/// Insert › Header › Save Selection to Header Gallery…: the menu's command opens the dialog,
+/// and OK with a name saves the header for every document.
+#[test]
+fn save_selection_to_header_gallery_opens_and_saves() {
+    let mut a = app();
+    a.run("insert.header", json!({"text": "MRK Advocacy LLC"})).unwrap();
+    let ctx = crate::test_harness::context();
+    pump(&mut a, &ctx);
+    let out = a.run("ui.dialog", json!({"name": "saveHeaderToGallery"})).unwrap();
+    assert_eq!(out["dialog"], "saveHeaderToGallery", "the menu item opens its dialog");
+    pump(&mut a, &ctx);
+    let id = a.dialog_host.open_dialogs().into_iter().find(|d| d.key.as_deref() == Some("saveHeaderToGallery")).map(|d| d.id).expect("the dialog is open");
+    a.dialog_host.set_json_field(&ctx, id, "name", json!("UI test header")).unwrap();
+    pump(&mut a, &ctx);
+    let _ = a.dialog_host.confirm_by_id(&ctx, id);
+    for _ in 0..3 {
+        pump(&mut a, &ctx);
+    }
+    let saved = wordcraft_engine::cmd::hf_gallery::list(true);
+    assert!(saved.iter().any(|e| e.name == "UI test header"), "{saved:?}");
+    a.run("insert.deleteHeaderFromGallery", json!({"name": "UI test header"})).unwrap();
+}
+
+/// Table Layout › Delete › Delete Cells… (and Backspace over some cells): the dialog's choice
+/// decides where the other cells go, as in Word.
+#[test]
+fn delete_cells_dialog_shifts_cells_up() {
+    let mut a = app();
+    a.run("insert.table", json!({"rows": 2, "cols": 2})).unwrap();
+    for (i, ch) in ["a", "b", "c", "d"].iter().enumerate() {
+        if i > 0 {
+            a.run("text.tab", json!({})).unwrap();
+        }
+        a.run("text.insert", json!({"text": ch})).unwrap();
+    }
+    let at = a.session.doc.body.iter().position(|b| b.as_table().is_some()).unwrap() as u32;
+    wordcraft_engine::cmd::table::select_cell_range(&mut a.session, wordcraft_doc::StoryRef::Body, &wordcraft_doc::Path(vec![at]), (0, 0), (0, 0)).unwrap();
+    assert!(wordcraft_engine::cmd::table::backspace_asks(&a.session), "Backspace over one cell asks");
+    let ctx = crate::test_harness::context();
+    pump(&mut a, &ctx);
+    a.run("ui.dialog", json!({"name": "deleteCells"})).unwrap();
+    pump(&mut a, &ctx);
+    let id = a.dialog_host.open_dialogs().into_iter().find(|d| d.key.as_deref() == Some("deleteCells")).map(|d| d.id).expect("the dialog is open");
+    a.dialog_host.set_json_field(&ctx, id, "shift", json!("up")).unwrap();
+    pump(&mut a, &ctx);
+    let _ = a.dialog_host.confirm_by_id(&ctx, id);
+    for _ in 0..3 {
+        pump(&mut a, &ctx);
+    }
+    let t = a.session.doc.body.iter().find_map(|b| b.as_table()).unwrap();
+    let texts: Vec<String> = t.rows.iter().map(|r| r.cells.iter().map(|c| wordcraft_engine::cmd::table::cell_plain(c)).collect::<Vec<_>>().join(",")).collect();
+    assert_eq!(texts, ["c,b", ",d"]);
+}

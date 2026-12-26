@@ -574,6 +574,12 @@ fn handle_input(app: &mut WordApp, ctx: &egui::Context, pass: &ToolPass, e: &Edi
             if crate::objects::key(app, key, Modifiers::NONE) {
                 return;
             }
+            // Backspace over some cells (not whole rows, columns or the table) asks where the
+            // other cells go, as Word's Delete Cells dialog does.
+            if !*forward && wordcraft_engine::cmd::table::backspace_asks(&app.session) {
+                let _ = app.run("ui.dialog", json!({"name": "deleteCells"}));
+                return;
+            }
             let id = match (forward, by) {
                 (true, Granularity::Word) => "text.deleteWordForward",
                 (false, Granularity::Word) => "text.deleteWordBack",

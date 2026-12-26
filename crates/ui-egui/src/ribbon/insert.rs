@@ -172,7 +172,9 @@ pub(super) fn insert(row: &mut RibbonRow<'_>, app: &mut WordApp) {
             Button::new(crate::tl!("Header")).icon(IconId::new("header")).tooltip(crate::tl!("Header")).arrangement(Arrangement::Stacked),
             crate::tl!("Header"),
             Some("insert.header"),
-            |ui, _| {
+            |ui, cx| {
+                saved_hf_gallery(ui, cx, app, true);
+                MenuItem::heading(crate::tl!("Built-in")).show(ui);
                 for (label, preset) in [("Blank", "blank"), ("Blank (Three Columns)", "blankThree"), ("Document Title", "title")] {
                     MenuItem::command(CommandRef::with_params("insert.header", json!({"preset": preset}))).label(crate::tl!(label)).show(ui);
                 }
@@ -180,6 +182,7 @@ pub(super) fn insert(row: &mut RibbonRow<'_>, app: &mut WordApp) {
                 for (label, id) in [("Edit Header", "insert.editHeader"), ("Remove Header", "insert.removeHeader")] {
                     MenuItem::command(CommandRef::with_params(id, json!({}))).label(crate::tl!(label)).show(ui);
                 }
+                saved_hf_actions(ui, app, true);
             },
         );
         menu_button(
@@ -187,7 +190,9 @@ pub(super) fn insert(row: &mut RibbonRow<'_>, app: &mut WordApp) {
             Button::new(crate::tl!("Footer")).icon(IconId::new("footer")).tooltip(crate::tl!("Footer")).arrangement(Arrangement::Stacked),
             crate::tl!("Footer"),
             Some("insert.footer"),
-            |ui, _| {
+            |ui, cx| {
+                saved_hf_gallery(ui, cx, app, false);
+                MenuItem::heading(crate::tl!("Built-in")).show(ui);
                 for (label, preset) in [("Blank", "blank"), ("Blank (Three Columns)", "blankThree"), ("Page Number", "pageNumber")] {
                     MenuItem::command(CommandRef::with_params("insert.footer", json!({"preset": preset}))).label(crate::tl!(label)).show(ui);
                 }
@@ -195,6 +200,7 @@ pub(super) fn insert(row: &mut RibbonRow<'_>, app: &mut WordApp) {
                 for (label, id) in [("Edit Footer", "insert.editFooter"), ("Remove Footer", "insert.removeFooter")] {
                     MenuItem::command(CommandRef::with_params(id, json!({}))).label(crate::tl!(label)).show(ui);
                 }
+                saved_hf_actions(ui, app, false);
             },
         );
         menu_button(
@@ -408,4 +414,76 @@ fn drop_cap_items(ui: &mut Ui, app: &mut WordApp) {
     }
     Divider::horizontal().show(ui);
     MenuItem::command(CommandRef::with_params("ui.dialog", json!({"name": "dropCap"}))).label(crate::tl!("Drop Cap Options…")).show(ui);
+}
+
+/// The saved headers (or footers) at the top of Insert › Header (Footer), as in Word's gallery:
+/// each category's heading, then each entry by name with a picture of it; the name or the
+/// picture puts it in.
+fn saved_hf_gallery(ui: &mut Ui, cx: &mut BodyCx<'_>, app: &mut WordApp, header: bool) {
+    use craft::ui::display::{Picture, PictureSize};
+    let entries = wordcraft_engine::cmd::hf_gallery::list(header);
+    if entries.is_empty() {
+        return;
+    }
+    let command = if header { "insert.header" } else { "insert.footer" };
+    let dark = craft::ui::runtime::env::Env::of(ui).view().mode() == craft::theme::Mode::Dark;
+    let ppp = ui.ctx().pixels_per_point();
+    let revision = wordcraft_engine::cmd::hf_gallery::revision();
+    let mut category: Option<String> = None;
+    let mut picked: Option<String> = None;
+    for e in &entries {
+        if category.as_deref() != Some(e.category.as_str()) {
+            MenuItem::heading(e.category.clone()).show(ui);
+            category = Some(e.category.clone());
+        }
+        MenuItem::command(CommandRef::with_params(command, json!({"gallery": e.name}))).label(e.name.clone()).show(ui);
+        let doc = &app.session.doc;
+        let name = e.name.clone();
+        // About 320 points wide on screen, whatever the page's text width.
+        let scale = 320.0 / doc.last_section.text_width().clamp(144.0, 720.0);
+        let make = move || match wordcraft_engine::cmd::hf_gallery::entry(header, &name) {
+            Some(entry) => crate::previews::hf_preview(doc, &entry.content, ppp * scale, dark),
+            None => egui::ColorImage::filled([1, 1], egui::Color32::TRANSPARENT),
+        };
+        let key = crate::previews::picture_key(&("hf-gallery", header, &e.name, revision, ppp.to_bits(), dark));
+        let shown = ui
+            .horizontal(|ui| {
+                ui.add_space(8.0);
+                Picture::new(e.name.clone(), key, &make).extent(PictureSize::DevicePixels).show(ui)
+            })
+            .inner;
+        let click = ui.interact(shown.rect, ui.scope_id().with(("hf-gallery-pick", header, &e.name)), egui::Sense::click());
+        if click.hovered() {
+            ui.painter().rect_stroke(shown.rect.expand(2.0), 2.0, ui.visuals().selection.stroke, egui::StrokeKind::Outside);
+        }
+        if click.clicked() {
+            picked = Some(e.name.clone());
+        }
+    }
+    if let Some(name) = picked
+        && app.run(command, json!({"gallery": name})).is_ok()
+    {
+        cx.request_close();
+    }
+    Divider::horizontal().show(ui);
+}
+
+/// Save Selection to Header (Footer) Gallery… and, with saved entries, a submenu to delete one.
+fn saved_hf_actions(ui: &mut Ui, app: &mut WordApp, header: bool) {
+    let dialog = if header { "saveHeaderToGallery" } else { "saveFooterToGallery" };
+    let label = if header { crate::tl!("Save Selection to Header Gallery…") } else { crate::tl!("Save Selection to Footer Gallery…") };
+    Divider::horizontal().show(ui);
+    MenuItem::command(CommandRef::with_params("ui.dialog", json!({"name": dialog}))).label(label).show(ui);
+    let entries = wordcraft_engine::cmd::hf_gallery::list(header);
+    if entries.is_empty() {
+        return;
+    }
+    let delete = if header { "insert.deleteHeaderFromGallery" } else { "insert.deleteFooterFromGallery" };
+    let title = if header { crate::tl!("Delete Saved Header") } else { crate::tl!("Delete Saved Footer") };
+    let _ = app;
+    Menu::submenu_row(ui, title, |ui, _| {
+        for e in &entries {
+            MenuItem::command(CommandRef::with_params(delete, json!({"name": e.name}))).label(e.name.clone()).show(ui);
+        }
+    });
 }

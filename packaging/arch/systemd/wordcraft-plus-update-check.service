@@ -1,0 +1,7 @@
+[Unit]
+Description=Check for a new WordCraft release for WordCraft Plus
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/wordcraft-plus-update --notify
