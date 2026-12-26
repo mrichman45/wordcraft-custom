@@ -394,7 +394,7 @@ fn rows(app: &mut WordApp, ui: &mut Ui) {
         // Every Delete is there whatever is selected, as on Word's Delete button: with the caret
         // in a cell, Delete Table is how the table goes (#1198).
         let _ = Menu::submenu_row(ui, tl!("Delete").to_string(), |ui, _cx| {
-            item(app, ui, "Delete Cells", "table.deleteCells", json!({}));
+            item(app, ui, "Delete Cells…", "ui.dialog", json!({"name": "deleteCells"}));
             item(app, ui, "Delete Columns", "table.deleteColumn", json!({}));
             item(app, ui, "Delete Rows", "table.deleteRow", json!({}));
             item(app, ui, "Delete Table", "table.deleteTable", json!({}));

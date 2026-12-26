@@ -264,8 +264,8 @@ pub(super) fn table_layout(row: &mut RibbonRow<'_>, app: &mut WordApp) {
     row.group(RibbonGroup::new("rowsColumns", tl!("Rows & Columns").to_string(), IconId::new("insertAbove").into()), |ui| {
         let face = Button::new(tl!("Delete").to_string()).icon(IconId::new("deleteTable")).arrangement(Arrangement::Stacked);
         let _ = menu_button(ui, face, tl!("Delete").to_string(), Some("table.deleteTable"), |ui, _| {
+            MenuItem::command(CommandRef::with_params("ui.dialog", json!({"name": "deleteCells"}))).label(tl!("Delete Cells…").to_string()).show(ui);
             for (label, id) in [
-                ("Delete Cells", "table.deleteCells"),
                 ("Delete Columns", "table.deleteColumn"),
                 ("Delete Rows", "table.deleteRow"),
                 ("Delete Table", "table.deleteTable"),

@@ -526,3 +526,42 @@ pub fn style_preview_image(app: &mut WordApp, id: &str, ty: &str, size: Vec2, pp
 
 #[cfg(test)]
 mod tests;
+
+/// A saved header or footer (Insert › Header's gallery) as it lies on a page: `content` in a page
+/// of `base`'s text width with `base`'s styles, cut below its last ink. `ppp` is device pixels per
+/// page point.
+pub(crate) fn hf_preview(base: &Document, content: &wordcraft_doc::edit::Fragment, ppp: f32, dark: bool) -> ColorImage {
+    const HEIGHT: f32 = 110.0;
+    const MARGIN: f32 = 6.0;
+    let width = base.last_section.text_width().clamp(144.0, 720.0);
+    let mut d = Document::new();
+    d.styles = base.styles.clone();
+    d.numbering = base.numbering.clone();
+    d.settings.theme_colors = base.settings.theme_colors.clone();
+    d.last_section.page_w = width + 2.0 * MARGIN;
+    d.last_section.page_h = 2000.0;
+    d.last_section.margin_left = MARGIN;
+    d.last_section.margin_right = MARGIN;
+    d.last_section.margin_top = MARGIN;
+    d.last_section.margin_bottom = 0.0;
+    let start = d.start_of(wordcraft_doc::StoryRef::Body);
+    if d.insert_fragment(&start, content).is_err() {
+        return ColorImage::filled([1, 1], Color32::TRANSPARENT);
+    }
+    let l = wordcraft_layout::layout(&d, &mut wordcraft_layout::LayoutCache::new(), &Default::default());
+    let Some(page) = l.pages.first() else { return ColorImage::filled([1, 1], Color32::TRANSPARENT) };
+    let mut opts = crate::canvas::screen_render_options();
+    opts.dark = dark;
+    let img = wordcraft_render::render_area(&d, page, wordcraft_geom::Rect::new(0.0, 0.0, width + 2.0 * MARGIN, HEIGHT + MARGIN), ppp, &opts);
+    let px = img.to_straight();
+    let (w, h) = (img.width as usize, img.height as usize);
+    let full = ColorImage::from_rgba_unmultiplied([w, h], &px);
+    // Cut the empty paper below the content, keeping a margin's room.
+    let paper = full.pixels.first().copied().unwrap_or(Color32::WHITE);
+    let last_ink = full.pixels.chunks(w.max(1)).rposition(|row| row.iter().any(|&c| c != paper)).unwrap_or(0);
+    let keep = (last_ink + 1 + (MARGIN * ppp).round() as usize).clamp(1, h.max(1));
+    if keep >= h {
+        return full;
+    }
+    ColorImage::new([w, keep], full.pixels.get(..w * keep).map(<[Color32]>::to_vec).unwrap_or_default())
+}

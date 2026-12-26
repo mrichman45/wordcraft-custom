@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Install the Office cloud fonts copied from Windows
+# (%LOCALAPPDATA%\Microsoft\FontCache\4\CloudFonts) onto this Linux machine.
+#
+#   install-office-fonts                 find CloudFonts on a USB stick, install for all users
+#   install-office-fonts /path/to/dir    use that folder (CloudFonts, or a bundle unpacked)
+#   install-office-fonts --user ...      install for this user only (no sudo)
+#   install-office-fonts --bundle ...    also write ~/office-fonts.tar.gz for another computer
+#   install-office-fonts office-fonts.tar.gz   install from a bundle made with --bundle
+#
+# Files are renamed to their real names (e.g. "Baskerville Old Face.ttf"), duplicates are
+# skipped, and the font cache is refreshed. Running it again only adds what's new.
+set -uo pipefail
+
+user_mode=0 bundle=0 src=""
+for a in "$@"; do
+  case $a in
+    --user) user_mode=1 ;;
+    --bundle) bundle=1 ;;
+    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) src=$a ;;
+  esac
+done
+
+for t in fc-scan fc-cache; do
+  command -v "$t" >/dev/null || { echo "Needs $t (sudo pacman -S fontconfig)"; exit 1; }
+done
+
+if (( user_mode )); then
+  dest="$HOME/.local/share/fonts/office"; SUDO=""
+else
+  dest="/usr/local/share/fonts/office"; SUDO="sudo"
+fi
+
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+
+# Where the fonts come from.
+if [[ -z $src ]]; then
+  src=$(find /run/media/"$USER" /media /mnt "$HOME" -maxdepth 4 -type d -iname CloudFonts 2>/dev/null | head -1)
+  [[ -n $src ]] || { echo "Couldn't find a CloudFonts folder. Plug in the stick, or run: $0 /path/to/CloudFonts"; exit 1; }
+fi
+if [[ -f $src && $src == *.tar.gz ]]; then
+  tar xzf "$src" -C "$tmp" || { echo "Couldn't unpack $src"; exit 1; }
+  src="$tmp"
+fi
+[[ -d $src ]] || { echo "Not a folder: $src"; exit 1; }
+echo "==> Fonts from: $src"
+echo "==> Installing to: $dest"
+
+$SUDO mkdir -p "$dest" || exit 1
+
+# One staging folder with files named after the font inside them.
+stage="$tmp/stage"; mkdir -p "$stage"
+total=0 named=0
+while IFS= read -r -d '' f; do
+  total=$((total + 1))
+  ext=${f##*.}; ext=${ext,,}
+  # "Family Style", e.g. "Baskerville Old Face Regular"; first name if a font lists several.
+  # One line per face (a variable font has many); the first is the file's own name.
+  name=$(fc-scan --format '%{fullname[0]}\n' "$f" 2>/dev/null | head -1)
+  [[ -n $name ]] || name=$(fc-scan --format '%{family[0]} %{style[0]}\n' "$f" 2>/dev/null | head -1)
+  [[ -n $name ]] || name=$(basename "$f" ".$ext")
+  name=$(printf '%s' "$name" | tr -d '/\\:*?"<>|' | sed 's/  */ /g; s/^ //; s/ $//' | cut -c1-120)
+  [[ -n $name ]] && named=$((named + 1))
+  target="$stage/$name.$ext"
+  if [[ -e $target ]]; then
+    cmp -s "$f" "$target" && continue
+    n=2; while [[ -e "$stage/$name ($n).$ext" ]]; do n=$((n + 1)); done
+    target="$stage/$name ($n).$ext"
+  fi
+  cp "$f" "$target"
+done < <(find "$src" -type f \( -iname '*.ttf' -o -iname '*.otf' -o -iname '*.ttc' \) -print0)
+
+(( total > 0 )) || { echo "No .ttf/.otf files in $src"; exit 1; }
+
+added=0 same=0
+for f in "$stage"/*; do
+  b=$(basename "$f")
+  if [[ -e "$dest/$b" ]] && cmp -s "$f" "$dest/$b"; then
+    same=$((same + 1))
+  else
+    $SUDO install -m 644 "$f" "$dest/$b" && added=$((added + 1))
+  fi
+done
+echo "==> $total files found, $added installed, $same already there"
+
+echo "==> Refreshing the font cache…"
+if (( user_mode )); then fc-cache -f "$dest"; else sudo fc-cache -f; fi
+
+# The Baskervville look-alike rule isn't needed once the real font is in.
+if fc-list | grep -qi 'Baskerville Old Face'; then
+  for rule in /etc/fonts/conf.d/50-baskerville.conf "$HOME/.config/fontconfig/conf.d/50-baskerville.conf"; do
+    if [[ -e $rule ]]; then
+      if [[ $rule == /etc/* ]]; then sudo rm -f "$rule"; else rm -f "$rule"; fi
+      echo "==> Removed the look-alike rule $rule (the real Baskerville Old Face is installed)"
+      if (( user_mode )); then fc-cache -f; else sudo fc-cache -f; fi
+    fi
+  done
+fi
+
+if (( bundle )); then
+  out="$HOME/office-fonts.tar.gz"
+  tar czf "$out" -C "$stage" . && echo "==> Bundle for another computer: $out ($(du -h "$out" | cut -f1))"
+  echo "    There, run: install-office-fonts ~/office-fonts.tar.gz"
+fi
+
+fams=$(fc-list : family | grep -c . )
+echo
+echo "==> Done. Check a font with:  fc-match \"Baskerville Old Face\""
+echo "    $(fc-match 'Baskerville Old Face')"
+echo "    Restart WordCraft (and other open apps) to see the new fonts. ($fams font families on this system)"

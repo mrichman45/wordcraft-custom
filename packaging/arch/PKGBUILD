@@ -1,0 +1,70 @@
+# WordCraft Plus: WordCraft (storytold/wordcraft) with saved header/footer galleries, Word's
+# Delete Cells, table fixes and the Office font installer. Installs beside the official
+# WordCraft (artcraft-wordcraft-bin) with its own settings in ~/.config/wordcraft-plus.
+# It is built from the newest official WordCraft release with this fork's `plus` branch (your
+# fixes) merged on top, so every WordCraft update arrives with the fixes kept.
+# Build:   makepkg -si        Update:  right-click WordCraft Plus › Update, or wordcraft-plus-update
+pkgname=wordcraft-plus
+_tag=v0.21.0
+pkgver=0.21.0
+pkgrel=1
+pkgdesc="WordCraft word processor with saved header/footer galleries and Word-style table editing"
+arch=('x86_64' 'aarch64')
+url="https://github.com/mrichman45/wordcraft-plus"
+license=('MIT OR Apache-2.0')
+depends=('glibc' 'gcc-libs' 'libxkbcommon' 'hicolor-icon-theme' 'git' 'base-devel' 'libnotify' 'fontconfig')
+optdepends=('vulkan-icd-loader: GPU rendering'
+            'libglvnd: EGL/GL rendering'
+            'wayland: native Wayland windows'
+            'libx11: X11 windows'
+            'xdg-desktop-portal: native file dialogs'
+            'espeak-ng: Read Aloud')
+makedepends=('cargo' 'pkgconf' 'clang')
+options=('!lto' '!debug')
+source=("wordcraft-plus::git+https://github.com/storytold/wordcraft.git#tag=${_tag}"
+        "plus-fixes::git+https://github.com/mrichman45/wordcraft-plus.git#branch=plus")
+sha256sums=('SKIP' 'SKIP')
+
+prepare() {
+  cd wordcraft-plus
+  # The official release, with WordCraft Plus's fixes merged on top.
+  git fetch --quiet "$srcdir/plus-fixes" HEAD
+  if ! git -c user.name=makepkg -c user.email=makepkg@localhost merge --quiet --no-edit -m "WordCraft Plus on ${_tag}" FETCH_HEAD; then
+    echo
+    echo "==> WordCraft ${_tag} changes the same code as WordCraft Plus's fixes:"
+    git diff --name-only --diff-filter=U | sed 's/^/    /'
+    git merge --abort
+    echo "==> Nothing was installed; your current WordCraft Plus still works."
+    echo "==> Send this message to Claude to update the fixes for ${_tag}."
+    return 1
+  fi
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd wordcraft-plus
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release -p wordcraft -p wordcraft-cli
+}
+
+package() {
+  cd wordcraft-plus
+  local id=io.github.mrichman45.WordCraftPlus
+  install -Dm755 target/release/wordcraft "$pkgdir/usr/bin/wordcraft-plus"
+  install -Dm755 target/release/wordcraft-cli "$pkgdir/usr/bin/wordcraft-plus-cli"
+  install -Dm755 packaging/arch/wordcraft-plus-update "$pkgdir/usr/bin/wordcraft-plus-update"
+  install -Dm755 tools/install-office-fonts "$pkgdir/usr/bin/install-office-fonts"
+  install -Dm644 packaging/arch/systemd/wordcraft-plus-update-check.service -t "$pkgdir/usr/lib/systemd/user/"
+  install -Dm644 packaging/arch/systemd/wordcraft-plus-update-check.timer -t "$pkgdir/usr/lib/systemd/user/"
+  install -Dm644 "packaging/linux/$id.desktop" "$pkgdir/usr/share/applications/$id.desktop"
+  install -Dm644 packaging/linux/ai.storyteller.wordcraft.mime.xml "$pkgdir/usr/share/mime/packages/$id.xml"
+  # The icons, under WordCraft Plus's own name so they don't clash with the official app's.
+  local f rel
+  while IFS= read -r -d '' f; do
+    rel=${f#assets/app-icon/hicolor/}
+    install -Dm644 "$f" "$pkgdir/usr/share/icons/hicolor/${rel//ai.storyteller.wordcraft/$id}"
+  done < <(find assets/app-icon/hicolor -type f -print0)
+  install -Dm644 LICENSE-MIT LICENSE-APACHE -t "$pkgdir/usr/share/licenses/$pkgname/"
+}

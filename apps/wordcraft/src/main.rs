@@ -799,6 +799,26 @@ fn main() -> eframe::Result {
     }
     let nightly = launch_profile::current().is_nightly();
     let settings_dir = wordcraft_control_key::settings_dir();
+    // Saved headers and footers are the user's, kept beside the preferences (runs without
+    // preferences keep them in memory only).
+    if let Some(dir) = settings_dir.as_ref().filter(|_| prefs::enabled()) {
+        let store = dir.join(wordcraft_engine::cmd::hf_gallery::STORE_FILE);
+        // WordCraft Plus: on its first run, bring over the headers saved in the official
+        // WordCraft (its settings folder sits beside this one); never overwrites.
+        if !store.exists()
+            && let Some(parent) = dir.parent()
+        {
+            for official in ["wordcraft", "WordCraft"] {
+                let old = parent.join(official).join(wordcraft_engine::cmd::hf_gallery::STORE_FILE);
+                if old.is_file() {
+                    let _ = std::fs::create_dir_all(dir);
+                    let _ = std::fs::copy(&old, &store);
+                    break;
+                }
+            }
+        }
+        let _ = wordcraft_engine::cmd::hf_gallery::set_store_path(store);
+    }
     // The log file lives in the settings directory, next to the preferences; opened after the
     // arguments, so `--version` leaves no file behind. Records logged until now are written to it
     // first. Runs without preferences (agents' test runs) log to standard error only, so they

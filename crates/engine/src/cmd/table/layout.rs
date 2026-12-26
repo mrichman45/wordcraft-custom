@@ -531,3 +531,193 @@ fn side_mut(b: &mut Borders, i: usize) -> &mut Option<Border> {
         _ => &mut b.right,
     }
 }
+
+/// The commands that change column widths, after which [`keep_widths_sane`] tidies the tables.
+pub(crate) const WIDTH_COMMANDS: &[&str] =
+    &["table.columnWidth", "table.resizeDrag", "table.distributeColumns", "table.properties", "table.autofit"];
+
+/// Each top-level table of the caret's story before a width change: (its block, total width,
+/// whether it fitted between the margins, its grid).
+pub(crate) type WidthSnapshot = (wordcraft_doc::StoryRef, Vec<(u32, f32, bool, Vec<f32>)>);
+
+pub(crate) fn width_snapshot(s: &Session) -> WidthSnapshot {
+    let story = s.sel.focus.story;
+    let avail = crate::cmd::page::sect(s).text_width();
+    let tables = s
+        .doc
+        .story(story)
+        .into_iter()
+        .flat_map(|blocks| blocks.iter())
+        .enumerate()
+        .filter_map(|(i, b)| b.as_table().map(|t| (i as u32, t)))
+        .map(|(i, t)| {
+            let total: f32 = t.grid.iter().sum();
+            let room = avail - t.props.indent.filter(|x| x.is_finite()).unwrap_or(0.0).max(0.0);
+            (i, total, total <= room + 0.5, t.grid.clone())
+        })
+        .collect();
+    (story, tables)
+}
+
+/// After a width change: no column with text narrower than its longest word (plus its cell
+/// margins), and, unless the change was a mouse drag, no table wider than the margins or than it
+/// already was, the difference taken from the columns with room to spare (those the change didn't
+/// touch first). A table given a width of its own (Table Properties) keeps it.
+pub(crate) fn keep_widths_sane(s: &mut Session, before: &WidthSnapshot, dragged: bool) {
+    let (story, tables) = before;
+    if *story != s.sel.focus.story {
+        return;
+    }
+    let avail = crate::cmd::page::sect(s).text_width();
+    for (i, before_total, _, old) in tables {
+        let tp = Path(vec![*i]);
+        let Some(t) = s.doc.table(*story, &tp) else { continue };
+        if t.grid == *old || t.props.width.is_some() || t.props.width_pct.is_some() || t.grid.is_empty() {
+            continue;
+        }
+        // Rows with widths of their own (a border dragged with some cells selected, a row that
+        // skips grid columns) are left as they are.
+        let uniform = t.rows.iter().all(|row| {
+            row.first_grid() == 0
+                && row.props.w_before.is_none()
+                && row.props.w_after.is_none()
+                && {
+                    let mut g = 0;
+                    row.cells.iter().all(|c| {
+                        let span = c.span();
+                        let want: f32 = t.grid.get(g..(g + span).min(t.grid.len())).unwrap_or(&[]).iter().sum();
+                        g += span;
+                        c.props.width.is_none_or(|w| (w - want).abs() < 0.5)
+                    })
+                }
+        });
+        if !uniform {
+            continue;
+        }
+        // A column's floor is its longest word with its cell margins; an empty column has none.
+        let has_text: Vec<bool> = (0..t.grid.len())
+            .map(|g| {
+                t.rows.iter().any(|row| {
+                    let mut at = 0;
+                    row.cells.iter().any(|c| {
+                        let hit = at == g && c.span() == 1 && !super::cell_text(c).trim().is_empty();
+                        at += c.span();
+                        hit
+                    })
+                })
+            })
+            .collect();
+        let mins: Vec<f32> = wordcraft_layout::measure_table_columns(&s.doc, t)
+            .into_iter()
+            .zip(&has_text)
+            .map(|((lo, _), text)| if *text && lo.is_finite() { lo.max(0.0) } else { 0.0 })
+            .collect();
+        if mins.len() != t.grid.len() {
+            continue;
+        }
+        let room = avail - t.props.indent.filter(|x| x.is_finite()).unwrap_or(0.0).max(0.0);
+        let mut grid = t.grid.clone();
+        let changed: Vec<bool> = grid.iter().zip(old.iter().chain(std::iter::repeat(&f32::NAN))).map(|(a, b)| (a - b).abs() > 0.01 || b.is_nan()).collect();
+        let wanted: f32 = grid.iter().sum();
+        // A mouse drag may take a table past the margins on purpose (the corner handle, the
+        // right edge); typed widths and the other commands keep it inside them.
+        // Never wider than the margins, or than the table already was if it ran past them.
+        let limit = if dragged { wanted } else { wanted.min(room.max(*before_total).max(0.0)) };
+        for (w, m) in grid.iter_mut().zip(&mins) {
+            *w = w.max(*m);
+        }
+        // Take any excess from the columns' room above their minimum: untouched columns first.
+        let mut excess: f32 = grid.iter().sum::<f32>() - limit;
+        for pass in [false, true] {
+            if excess <= 0.01 {
+                break;
+            }
+            let donors: Vec<usize> = (0..grid.len()).filter(|&c| changed[c] == pass && grid[c] > mins[c]).collect();
+            let slack: f32 = donors.iter().map(|&c| grid[c] - mins[c]).sum();
+            if slack <= 0.0 {
+                continue;
+            }
+            let take = excess.min(slack);
+            for &c in &donors {
+                grid[c] -= take * (grid[c] - mins[c]) / slack;
+            }
+            excess -= take;
+        }
+        if grid != t.grid
+            && let Ok(t) = s.doc.table_mut(*story, &tp)
+        {
+            t.grid = grid;
+            sync_cell_widths(t);
+        }
+    }
+}
+
+#[cfg(test)]
+mod width_guard_tests {
+    use serde_json::json;
+    use wordcraft_doc::Document;
+
+    use crate::Session;
+
+    /// A 3-column table spanning the margins, "Submitted" in its last column, caret in row 0.
+    fn table() -> Session {
+        let mut s = Session::new(Document::new());
+        s.run("insert.table", &json!({"rows": 2, "cols": 3})).unwrap();
+        for (i, t) in ["Exhibit", "Document", "Status", "A", "Due Process Complaint", "Submitted"].iter().enumerate() {
+            if i > 0 {
+                s.run("text.tab", &json!({})).unwrap();
+            }
+            s.run("text.insert", &json!({"text": t})).unwrap();
+        }
+        s.run("caret.docStart", &json!({})).unwrap();
+        s
+    }
+
+    fn grid(s: &Session) -> Vec<f32> {
+        s.doc.body.iter().find_map(|b| b.as_table()).map(|t| t.grid.clone()).unwrap_or_default()
+    }
+
+    fn text_width(s: &Session) -> f32 {
+        crate::cmd::page::sect(s).text_width()
+    }
+
+    #[test]
+    fn widening_a_column_keeps_a_fitting_table_inside_the_margins() {
+        let mut s = table();
+        let tw = text_width(&s);
+        assert!(grid(&s).iter().sum::<f32>() <= tw + 0.5);
+        s.run("table.columnWidth", &json!({"width": 200})).unwrap();
+        let g = grid(&s);
+        assert!(g.iter().sum::<f32>() <= tw + 0.5, "{g:?} in {tw}");
+        assert!((g[0] - 200.0).abs() < 0.5, "the column typed in gets its width: {g:?}");
+    }
+
+    #[test]
+    fn a_column_never_gets_narrower_than_its_longest_word() {
+        let mut s = table();
+        // The Status column ("Submitted"), typed down to 6 pt.
+        s.run("text.tab", &json!({})).unwrap();
+        s.run("text.tab", &json!({})).unwrap();
+        s.run("table.columnWidth", &json!({"width": 6})).unwrap();
+        let g = grid(&s);
+        assert!(g[2] > 40.0, "\"Submitted\" still fits: {g:?}");
+        assert!(g.iter().sum::<f32>() <= text_width(&s) + 0.5);
+    }
+
+    #[test]
+    fn a_table_already_wider_than_the_margins_keeps_its_width_but_grows_no_more() {
+        let mut s = table();
+        s.run("table.columnWidth", &json!({"width": 400})).unwrap();
+        // Now force it wider than the margins, as a file can.
+        let tw = text_width(&s);
+        let at = s.doc.body.iter().position(|b| b.as_table().is_some()).unwrap();
+        let t = s.doc.table_mut(wordcraft_doc::StoryRef::Body, &wordcraft_doc::Path(vec![at as u32])).unwrap();
+        t.grid = vec![300.0, 300.0, 100.0];
+        super::sync_cell_widths(t);
+        assert!(grid(&s).iter().sum::<f32>() > tw);
+        s.run("table.columnWidth", &json!({"width": 320})).unwrap();
+        let g = grid(&s);
+        assert!((g[0] - 320.0).abs() < 0.5, "{g:?}");
+        assert!((g.iter().sum::<f32>() - 700.0).abs() < 0.5, "neither shrunk to the margins nor grown: {g:?}");
+    }
+}
