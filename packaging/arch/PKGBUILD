@@ -3,7 +3,7 @@
 # Office font installer. Replaces artcraft-wordcraft-bin; same name and settings (~/.config/wordcraft).
 #
 # Built from the newest official WordCraft release with the fixes (branch `plus` of
-# github.com/mrichman45/wordcraft-plus) merged on top. The fixes are protected: if a release clashes
+# github.com/mrichman45/wordcraft-custom) merged on top. The fixes are protected: if a release clashes
 # with them, or their tests fail on it, the build stops and nothing is installed.
 #
 # Install:  makepkg -si   then   sudo systemctl enable --now wordcraft-autoupdate.timer
@@ -15,7 +15,7 @@ pkgver=0.22.0
 pkgrel=1
 pkgdesc="WordCraft word processor, built from the latest release with custom fixes (saved header/footer galleries, Word-style table editing)"
 arch=('x86_64' 'aarch64')
-url="https://github.com/mrichman45/wordcraft-plus"
+url="https://github.com/mrichman45/wordcraft-custom"
 license=('MIT OR Apache-2.0')
 depends=('glibc' 'gcc-libs' 'libxkbcommon' 'hicolor-icon-theme' 'git' 'base-devel' 'libnotify' 'fontconfig' 'curl' 'clang' 'pkgconf')
 optdepends=('vulkan-icd-loader: GPU rendering'
@@ -30,7 +30,7 @@ conflicts=('wordcraft' 'artcraft-wordcraft' 'artcraft-wordcraft-bin' 'wordcraft-
 replaces=('wordcraft-plus')
 options=('!lto' '!debug')
 source=("wordcraft::git+https://github.com/storytold/wordcraft.git#tag=${_tag}"
-        "fixes::git+https://github.com/mrichman45/wordcraft-plus.git#branch=plus")
+        "fixes::git+https://github.com/mrichman45/wordcraft-custom.git#branch=plus")
 sha256sums=('SKIP' 'SKIP')
 
 prepare() {

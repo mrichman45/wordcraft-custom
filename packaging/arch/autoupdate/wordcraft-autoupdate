@@ -12,7 +12,7 @@
 set -uo pipefail
 
 REPO=https://github.com/storytold/wordcraft
-FORK_RAW=https://raw.githubusercontent.com/mrichman45/wordcraft-plus/plus/packaging/arch
+FORK_RAW=https://raw.githubusercontent.com/mrichman45/wordcraft-custom/plus/packaging/arch
 PKG=artcraft-wordcraft-custom
 BUILDER=wcbuild
 BHOME=/var/lib/wordcraft-build

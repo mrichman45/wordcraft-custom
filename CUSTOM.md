@@ -1,48 +1,24 @@
-# WordCraft Plus
+# WordCraft with custom fixes
 
-WordCraft Plus is [WordCraft](https://github.com/storytold/wordcraft) with extra features. It installs
-beside the official WordCraft and keeps its own settings in `~/.config/wordcraft-plus`.
+This repo holds custom fixes for [WordCraft](https://github.com/storytold/wordcraft) on the `plus`
+branch. The Arch package `artcraft-wordcraft-custom` builds each official WordCraft release with
+these fixes merged on top. It replaces `artcraft-wordcraft-bin` and keeps WordCraft's own name and
+settings (`~/.config/wordcraft`).
 
-## What it adds
+Fixes: saved header/footer galleries, Delete Cells dialog, Backspace over table rows, new rows keep
+paragraph formatting, column width guard, `install-office-fonts`.
 
-- **Saved headers and footers**: Insert › Header/Footer › *Save Selection to Header Gallery…*.
-  Saved ones appear at the top of the Header/Footer menus, grouped by category, with a preview.
-  On first launch it copies the headers saved in the official WordCraft.
-- **Delete Cells** as in Word: Backspace over some cells, right-click › Delete Cells…, or
-  Table Layout › Delete › Delete Cells… (shift left / shift up / entire row / entire column).
-- **Backspace over rows plus the line below a table** deletes the rows instead of emptying them.
-- **New rows match the table**: they keep the paragraph formatting of the row they come from.
-- **Column widths stay sane**: no column narrower than its longest word, and typed widths
-  don't push a table past the margins.
-- **`install-office-fonts`**: installs the fonts copied from Windows (`C:\Windows\Fonts` and Office's
-  `%LOCALAPPDATA%\Microsoft\FontCache\4\CloudFonts`) under their real names.
+## Install
 
-## Install (Arch / CachyOS)
-
-```
-mkdir -p ~/builds/wordcraft-plus && cd ~/builds/wordcraft-plus
-curl -LO https://raw.githubusercontent.com/mrichman45/wordcraft-plus/plus/packaging/arch/PKGBUILD
-curl -LO https://raw.githubusercontent.com/mrichman45/wordcraft-plus/plus/packaging/arch/wordcraft-plus-update
+```fish
+mkdir -p ~/builds/wordcraft && cd ~/builds/wordcraft
+curl -LO https://raw.githubusercontent.com/mrichman45/wordcraft-custom/plus/packaging/arch/PKGBUILD
 makepkg -si
+sudo systemctl enable --now wordcraft-autoupdate.timer
 ```
 
-## Automatic updates
+## Updates
 
-```
-sudo systemctl enable --now wordcraft-plus-autoupdate.timer
-```
-
-Once a day, while plugged in, it checks WordCraft's GitHub. When a new release is out it builds
-WordCraft Plus from it with these fixes on top, at low priority, as the build-only user `wcbuild`,
-and installs it. Notifications say when it starts, when it's done ("restart WordCraft Plus"), and
-if a release clashes with the fixes (the current version is kept). Log: `journalctl -u
-wordcraft-plus-autoupdate`; build output: `/var/lib/wordcraft-plus-build/last-build.log`.
-Check by hand: `sudo /usr/lib/wordcraft-plus/wordcraft-plus-autoupdate --check`.
-
-## Updating by hand
-
-- **Your computers:** right-click WordCraft Plus in the app menu › *Update WordCraft Plus*
-  (or run `wordcraft-plus-update`). It rebuilds only when a newer WordCraft release exists.
-
-The `plus` branch holds WordCraft Plus; `main` mirrors the official WordCraft. GitHub Actions
-should stay off in this fork (WordCraft's own workflows would run nightly builds).
+Daily while on AC power, or right-click WordCraft > Update WordCraft, or `wordcraft-update`.
+A release is installed only if it merges cleanly with the fixes and their tests pass. Saved
+headers are backed up first. `wordcraft-update --rollback` returns to the previous version.
