@@ -5,8 +5,8 @@
 # fixes) merged on top, so every WordCraft update arrives with the fixes kept.
 # Build:   makepkg -si        Update:  right-click WordCraft Plus › Update, or wordcraft-plus-update
 pkgname=wordcraft-plus
-_tag=v0.21.0
-pkgver=0.21.0
+_tag=v0.22.0
+pkgver=0.22.0
 pkgrel=1
 pkgdesc="WordCraft word processor with saved header/footer galleries and Word-style table editing"
 arch=('x86_64' 'aarch64')
