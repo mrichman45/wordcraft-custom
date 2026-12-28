@@ -766,17 +766,13 @@ fn main() -> eframe::Result {
     // preferences keep them in memory only).
     if let Some(dir) = settings_dir.as_ref().filter(|_| prefs::enabled()) {
         let store = dir.join(wordcraft_engine::cmd::hf_gallery::STORE_FILE);
-        // WordCraft Plus: on its first run, bring over the headers saved in the official
-        // WordCraft (its settings folder sits beside this one); never overwrites.
-        if !store.exists()
-            && let Some(parent) = dir.parent()
-        {
-            for official in ["wordcraft", "WordCraft"] {
-                let old = parent.join(official).join(wordcraft_engine::cmd::hf_gallery::STORE_FILE);
+        // Headers saved in "WordCraft Plus" (its settings folder sat beside this one) are merged
+        // in once; then its file is renamed so it isn't merged again.
+        if let Some(parent) = dir.parent() {
+            for plus in ["wordcraft-plus", "WordCraft Plus"] {
+                let old = parent.join(plus).join(wordcraft_engine::cmd::hf_gallery::STORE_FILE);
                 if old.is_file() {
-                    let _ = std::fs::create_dir_all(dir);
-                    let _ = std::fs::copy(&old, &store);
-                    break;
+                    merge_gallery_file(&old, &store);
                 }
             }
         }
@@ -1573,5 +1569,48 @@ mod command_line_tests {
         assert!(!super::refusal_dialog(BuildFlavor::NightlyV1, true, true), "macOS has no run loop yet: the modal would hang");
         assert!(!super::refusal_dialog(BuildFlavor::NightlyV1, false, false), "a headless session has no box");
         assert!(!super::refusal_dialog(BuildFlavor::Stable, true, false), "only a nightly refusal explains itself in a box");
+    }
+}
+
+/// Merge the saved headers and footers in `from` into the gallery file `into` (kept for every
+/// document), then rename `from` to `….imported`. On a name in both, the newer file's entry wins.
+/// `into` is copied to `….bak` first. Nothing is changed if either file can't be read.
+fn merge_gallery_file(from: &std::path::Path, into: &std::path::Path) {
+    use serde_json::Value;
+    let read = |p: &std::path::Path| std::fs::read(p).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+    let Some(src) = read(from) else { return };
+    let mut dst = if into.is_file() {
+        match read(into) {
+            Some(v) => v,
+            None => return,
+        }
+    } else {
+        serde_json::json!({"version": 1, "headers": {}, "footers": {}})
+    };
+    let newer = |p: &std::path::Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let src_wins = newer(from) >= newer(into);
+    for gallery in ["headers", "footers"] {
+        let Some(entries) = src.get(gallery).and_then(Value::as_object) else { continue };
+        if !dst.get(gallery).is_some_and(Value::is_object) {
+            dst[gallery] = serde_json::json!({});
+        }
+        if let Some(target) = dst.get_mut(gallery).and_then(Value::as_object_mut) {
+            for (name, entry) in entries {
+                if src_wins || !target.contains_key(name) {
+                    target.insert(name.clone(), entry.clone());
+                }
+            }
+        }
+    }
+    if let Some(dir) = into.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if into.is_file() {
+        let _ = std::fs::copy(into, into.with_extension("json.bak"));
+    }
+    let Ok(bytes) = serde_json::to_vec(&dst) else { return };
+    let tmp = into.with_extension("json.tmp");
+    if std::fs::write(&tmp, bytes).is_ok() && std::fs::rename(&tmp, into).is_ok() {
+        let _ = std::fs::rename(from, from.with_extension("json.imported"));
     }
 }
