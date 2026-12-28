@@ -257,6 +257,40 @@ mod tests {
         s
     }
 
+    /// Tab in the last cell adds a row like the one it leaves: each new cell keeps the paragraph
+    /// style and indents of the cell above (a "Table Paragraph" layout from a PDF conversion),
+    /// so typed text lines up with the rows above, the same as Insert Row Below.
+    #[test]
+    fn tab_insert_row_keeps_each_cells_paragraph_formatting() {
+        let mut s = table();
+        let ti = at(&s);
+        {
+            let wordcraft_doc::Block::Table(t) = std::sync::Arc::make_mut(&mut s.doc.body[ti]) else { panic!() };
+            for (c, cell) in t.rows[2].cells.iter_mut().enumerate() {
+                let wordcraft_doc::Block::Para(p) = std::sync::Arc::make_mut(&mut cell.blocks[0]) else { panic!() };
+                p.props.style = Some("TableParagraph".into());
+                p.props.indent_left = Some(5.0 + c as f32);
+                p.props.indent_first = Some(2.0 * c as f32);
+            }
+        }
+        let tab = |s: &mut Session| s.run("text.tab", &json!({})).unwrap();
+        tab(&mut s);
+        for w in ["x", "y", "z"] {
+            s.run("text.insert", &json!({"text": w})).unwrap();
+            if w != "z" {
+                tab(&mut s);
+            }
+        }
+        let t = s.doc.body[ti].as_table().unwrap();
+        assert_eq!(t.rows.len(), 4);
+        for c in 0..3 {
+            let (above, new) = (t.rows[2].cells[c].blocks[0].as_para().unwrap(), t.rows[3].cells[c].blocks[0].as_para().unwrap());
+            assert_eq!(new.props.style, above.props.style, "cell {c}");
+            assert_eq!((new.props.indent_left, new.props.indent_first), (above.props.indent_left, above.props.indent_first), "cell {c}");
+        }
+        assert_eq!(grid(&s)[3], "xyz");
+    }
+
     fn at(s: &Session) -> usize {
         s.doc.body.iter().position(|b| b.as_table().is_some()).expect("a table")
     }
