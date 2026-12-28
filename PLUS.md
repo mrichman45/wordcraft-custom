@@ -26,12 +26,23 @@ curl -LO https://raw.githubusercontent.com/mrichman45/wordcraft-plus/plus/packag
 makepkg -si
 ```
 
-## Updating
+## Automatic updates
+
+```
+sudo systemctl enable --now wordcraft-plus-autoupdate.timer
+```
+
+Once a day, while plugged in, it checks WordCraft's GitHub. When a new release is out it builds
+WordCraft Plus from it with these fixes on top, at low priority, as the build-only user `wcbuild`,
+and installs it. Notifications say when it starts, when it's done ("restart WordCraft Plus"), and
+if a release clashes with the fixes (the current version is kept). Log: `journalctl -u
+wordcraft-plus-autoupdate`; build output: `/var/lib/wordcraft-plus-build/last-build.log`.
+Check by hand: `sudo /usr/lib/wordcraft-plus/wordcraft-plus-autoupdate --check`.
+
+## Updating by hand
 
 - **Your computers:** right-click WordCraft Plus in the app menu › *Update WordCraft Plus*
-  (or run `wordcraft-plus-update`). It rebuilds only when a newer `plus-v…` release exists.
-- **When WordCraft releases a new version:** in a clone of this repo run `tools/sync-upstream`.
-  It merges the release, tags it `plus-vX.Y.Z` and pushes; then update each computer.
+  (or run `wordcraft-plus-update`). It rebuilds only when a newer WordCraft release exists.
 
 The `plus` branch holds WordCraft Plus; `main` mirrors the official WordCraft. GitHub Actions
 should stay off in this fork (WordCraft's own workflows would run nightly builds).
