@@ -1614,3 +1614,35 @@ fn merge_gallery_file(from: &std::path::Path, into: &std::path::Path) {
         let _ = std::fs::rename(from, from.with_extension("json.imported"));
     }
 }
+
+#[cfg(test)]
+mod gallery_merge_tests {
+    use super::merge_gallery_file;
+
+    #[test]
+    fn plus_headers_are_merged_in_once_and_nothing_is_lost() {
+        let dir = std::env::temp_dir().join(format!("wc-merge-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("wordcraft")).unwrap();
+        std::fs::create_dir_all(dir.join("wordcraft-plus")).unwrap();
+        let into = dir.join("wordcraft/header-footer-gallery.json");
+        let from = dir.join("wordcraft-plus/header-footer-gallery.json");
+        std::fs::write(&into, r#"{"version":1,"headers":{"Old":{"category":"General","content":{"blocks":[]}}},"footers":{}}"#).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&from, r#"{"version":1,"headers":{"MRK":{"category":"General","content":{"blocks":[]}}},"footers":{"Page":{"category":"General","content":{"blocks":[]}}}}"#).unwrap();
+        merge_gallery_file(&from, &into);
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&into).unwrap()).unwrap();
+        assert!(v["headers"]["Old"].is_object(), "kept: {v}");
+        assert!(v["headers"]["MRK"].is_object(), "merged in: {v}");
+        assert!(v["footers"]["Page"].is_object(), "merged in: {v}");
+        assert!(!from.exists() && from.with_extension("json.imported").exists(), "set aside so it runs once");
+        assert!(into.with_extension("json.bak").exists(), "backed up first");
+        // Nothing to merge into yet: the file is simply brought over.
+        let fresh = dir.join("wordcraft/fresh.json");
+        std::fs::rename(from.with_extension("json.imported"), &from).unwrap();
+        merge_gallery_file(&from, &fresh);
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&fresh).unwrap()).unwrap();
+        assert!(v["headers"]["MRK"].is_object());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
