@@ -1,0 +1,2 @@
+d /var/lib/wordcraft-plus-build 0755 wcbuild wcbuild -
+d /var/lib/wordcraft-plus-build/build 0755 wcbuild wcbuild -

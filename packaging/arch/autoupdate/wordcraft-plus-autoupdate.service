@@ -1,0 +1,13 @@
+[Unit]
+Description=Update WordCraft Plus to the newest WordCraft release
+Wants=network-online.target
+After=network-online.target
+# Laptops: build only on mains power.
+ConditionACPower=true
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/wordcraft-plus/wordcraft-plus-autoupdate
+Nice=19
+IOSchedulingClass=idle
+TimeoutStartSec=3h
