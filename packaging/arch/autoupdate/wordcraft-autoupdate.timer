@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily automatic update of WordCraft Plus
+Description=Daily automatic update of WordCraft (with custom fixes)
 
 [Timer]
 OnBootSec=15min

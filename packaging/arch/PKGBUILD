@@ -1,14 +1,19 @@
-# WordCraft Plus: WordCraft (storytold/wordcraft) with saved header/footer galleries, Word's
-# Delete Cells, table fixes and the Office font installer. Installs beside the official
-# WordCraft (artcraft-wordcraft-bin) with its own settings in ~/.config/wordcraft-plus.
-# It is built from the newest official WordCraft release with this fork's `plus` branch (your
-# fixes) merged on top, so every WordCraft update arrives with the fixes kept.
-# Build:   makepkg -si        Update:  right-click WordCraft Plus › Update, or wordcraft-plus-update
-pkgname=wordcraft-plus
+# WordCraft (storytold/wordcraft) with custom fixes: saved header/footer galleries, Word's Delete
+# Cells, Backspace over rows, new rows keeping the table's formatting, sane column widths, and the
+# Office font installer. Replaces artcraft-wordcraft-bin; same name and settings (~/.config/wordcraft).
+#
+# Built from the newest official WordCraft release with the fixes (branch `plus` of
+# github.com/mrichman45/wordcraft-plus) merged on top. The fixes are protected: if a release clashes
+# with them, or their tests fail on it, the build stops and nothing is installed.
+#
+# Install:  makepkg -si   then   sudo systemctl enable --now wordcraft-autoupdate.timer
+# Update:   automatic (daily), or right-click WordCraft › Update WordCraft, or wordcraft-update
+pkgname=artcraft-wordcraft-custom
 _tag=v0.22.0
+epoch=1
 pkgver=0.22.0
 pkgrel=1
-pkgdesc="WordCraft word processor with saved header/footer galleries and Word-style table editing"
+pkgdesc="WordCraft word processor, built from the latest release with custom fixes (saved header/footer galleries, Word-style table editing)"
 arch=('x86_64' 'aarch64')
 url="https://github.com/mrichman45/wordcraft-plus"
 license=('MIT OR Apache-2.0')
@@ -19,22 +24,25 @@ optdepends=('vulkan-icd-loader: GPU rendering'
             'libx11: X11 windows'
             'xdg-desktop-portal: native file dialogs'
             'espeak-ng: Read Aloud')
-makedepends=('cargo' 'pkgconf' 'clang')
+makedepends=('cargo')
+provides=('wordcraft' 'artcraft-wordcraft')
+conflicts=('wordcraft' 'artcraft-wordcraft' 'artcraft-wordcraft-bin' 'wordcraft-bin' 'wordcraft-plus')
+replaces=('wordcraft-plus')
 options=('!lto' '!debug')
-source=("wordcraft-plus::git+https://github.com/storytold/wordcraft.git#tag=${_tag}"
-        "plus-fixes::git+https://github.com/mrichman45/wordcraft-plus.git#branch=plus")
+source=("wordcraft::git+https://github.com/storytold/wordcraft.git#tag=${_tag}"
+        "fixes::git+https://github.com/mrichman45/wordcraft-plus.git#branch=plus")
 sha256sums=('SKIP' 'SKIP')
 
 prepare() {
-  cd wordcraft-plus
-  # The official release, with WordCraft Plus's fixes merged on top.
-  git fetch --quiet "$srcdir/plus-fixes" HEAD
-  if ! git -c user.name=makepkg -c user.email=makepkg@localhost merge --quiet --no-edit -m "WordCraft Plus on ${_tag}" FETCH_HEAD; then
+  cd wordcraft
+  # The official release, with the custom fixes merged on top.
+  git fetch --quiet "$srcdir/fixes" HEAD
+  if ! git -c user.name=makepkg -c user.email=makepkg@localhost merge --quiet --no-edit -m "Custom fixes on WordCraft ${_tag}" FETCH_HEAD; then
     echo
-    echo "==> WordCraft ${_tag} changes the same code as WordCraft Plus's fixes:"
+    echo "==> WordCraft ${_tag} changes the same code as your custom fixes:"
     git diff --name-only --diff-filter=U | sed 's/^/    /'
     git merge --abort
-    echo "==> Nothing was installed; your current WordCraft Plus still works."
+    echo "==> Nothing was installed; your current WordCraft still works."
     echo "==> Send this message to Claude to update the fixes for ${_tag}."
     return 1
   fi
@@ -43,35 +51,58 @@ prepare() {
 }
 
 build() {
-  cd wordcraft-plus
+  cd wordcraft
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
   cargo build --frozen --release -p wordcraft -p wordcraft-cli
 }
 
+check() {
+  # The fixes' own tests, on this release: if any fails, nothing is installed.
+  cd wordcraft
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  echo "==> Checking the custom fixes on WordCraft ${_tag}…"
+  if ! cargo test --frozen --release -p wordcraft-doc -p wordcraft-engine --lib -- \
+         insert_row hf_gallery delete_cells width_guard \
+     || ! cargo test --frozen --release -p wordcraft-ui-egui --lib -- \
+         save_selection_to_header_gallery delete_cells_dialog; then
+    echo
+    echo "==> Your custom fixes failed their checks on WordCraft ${_tag}."
+    echo "==> Nothing was installed; your current WordCraft still works."
+    echo "==> Send this message to Claude to update the fixes for ${_tag}."
+    return 1
+  fi
+}
+
 package() {
-  cd wordcraft-plus
-  local id=io.github.mrichman45.WordCraftPlus
-  install -Dm755 target/release/wordcraft "$pkgdir/usr/bin/wordcraft-plus"
-  install -Dm755 target/release/wordcraft-cli "$pkgdir/usr/bin/wordcraft-plus-cli"
-  install -Dm755 packaging/arch/wordcraft-plus-update "$pkgdir/usr/bin/wordcraft-plus-update"
+  cd wordcraft
+  local id=ai.storyteller.wordcraft
+  install -Dm755 target/release/wordcraft "$pkgdir/usr/bin/wordcraft"
+  install -Dm755 target/release/wordcraft-cli "$pkgdir/usr/bin/wordcraft-cli"
+  install -Dm755 packaging/arch/wordcraft-update "$pkgdir/usr/bin/wordcraft-update"
   install -Dm755 tools/install-office-fonts "$pkgdir/usr/bin/install-office-fonts"
-  install -Dm644 packaging/arch/systemd/wordcraft-plus-update-check.service -t "$pkgdir/usr/lib/systemd/user/"
-  install -Dm644 packaging/arch/systemd/wordcraft-plus-update-check.timer -t "$pkgdir/usr/lib/systemd/user/"
-  # Automatic updates (sudo systemctl enable --now wordcraft-plus-autoupdate.timer).
-  install -Dm755 packaging/arch/autoupdate/wordcraft-plus-autoupdate -t "$pkgdir/usr/lib/wordcraft-plus/"
-  install -Dm644 packaging/arch/autoupdate/wordcraft-plus-autoupdate.service -t "$pkgdir/usr/lib/systemd/system/"
-  install -Dm644 packaging/arch/autoupdate/wordcraft-plus-autoupdate.timer -t "$pkgdir/usr/lib/systemd/system/"
-  install -Dm644 packaging/arch/autoupdate/wordcraft-plus.sysusers "$pkgdir/usr/lib/sysusers.d/wordcraft-plus.conf"
-  install -Dm644 packaging/arch/autoupdate/wordcraft-plus.tmpfiles "$pkgdir/usr/lib/tmpfiles.d/wordcraft-plus.conf"
-  install -Dm644 packaging/arch/PKGBUILD packaging/arch/wordcraft-plus-update -t "$pkgdir/usr/share/wordcraft-plus/"
-  install -Dm644 "packaging/linux/$id.desktop" "$pkgdir/usr/share/applications/$id.desktop"
-  install -Dm644 packaging/linux/ai.storyteller.wordcraft.mime.xml "$pkgdir/usr/share/mime/packages/$id.xml"
-  # The icons, under WordCraft Plus's own name so they don't clash with the official app's.
-  local f rel
-  while IFS= read -r -d '' f; do
-    rel=${f#assets/app-icon/hicolor/}
-    install -Dm644 "$f" "$pkgdir/usr/share/icons/hicolor/${rel//ai.storyteller.wordcraft/$id}"
-  done < <(find assets/app-icon/hicolor -type f -print0)
+  install -Dm644 "packaging/linux/$id.mime.xml" "$pkgdir/usr/share/mime/packages/$id.xml"
+  install -d "$pkgdir/usr/share/icons"
+  cp -R assets/app-icon/hicolor "$pkgdir/usr/share/icons/"
   install -Dm644 LICENSE-MIT LICENSE-APACHE -t "$pkgdir/usr/share/licenses/$pkgname/"
+
+  # The app's launcher, plus a right-click "Update WordCraft" action.
+  local desktop="$pkgdir/usr/share/applications/$id.desktop"
+  install -Dm644 "packaging/linux/$id.desktop" "$desktop"
+  if grep -q '^Actions=' "$desktop"; then
+    sed -i 's/^Actions=\(.*\)$/Actions=\1;update-wordcraft;/; s/;;/;/g' "$desktop"
+  else
+    awk '!done && /^Exec=/ { print; print "Actions=update-wordcraft;"; done=1; next } { print }' "$desktop" > "$desktop.new"
+    mv "$desktop.new" "$desktop"
+  fi
+  printf '\n[Desktop Action update-wordcraft]\nName=Update WordCraft\nIcon=system-software-update\nExec=wordcraft-update\n' >> "$desktop"
+
+  # Automatic updates.
+  install -Dm755 packaging/arch/autoupdate/wordcraft-autoupdate -t "$pkgdir/usr/lib/wordcraft-custom/"
+  install -Dm644 packaging/arch/autoupdate/wordcraft-autoupdate.service -t "$pkgdir/usr/lib/systemd/system/"
+  install -Dm644 packaging/arch/autoupdate/wordcraft-autoupdate.timer -t "$pkgdir/usr/lib/systemd/system/"
+  install -Dm644 packaging/arch/autoupdate/wordcraft-custom.sysusers "$pkgdir/usr/lib/sysusers.d/wordcraft-custom.conf"
+  install -Dm644 packaging/arch/autoupdate/wordcraft-custom.tmpfiles "$pkgdir/usr/lib/tmpfiles.d/wordcraft-custom.conf"
+  install -Dm644 packaging/arch/PKGBUILD -t "$pkgdir/usr/share/wordcraft-custom/"
 }

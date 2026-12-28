@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# WordCraft automatic updater (runs as root: daily from wordcraft-autoupdate.timer, or now from
+# right-click WordCraft › Update WordCraft / wordcraft-update).
+# When WordCraft publishes a new release on GitHub, it builds that release with the custom fixes
+# merged on top, as the unprivileged user "wcbuild", checks the fixes, and installs it.
+#   wordcraft-autoupdate            update if a newer WordCraft release exists
+#   wordcraft-autoupdate --check    only say whether one exists
+#   wordcraft-autoupdate --force    rebuild and reinstall the newest release anyway
+#   wordcraft-autoupdate --rollback put back the version installed before the last update
+# Protections: a release that clashes with the fixes, or on which the fixes' tests fail, is not
+# installed; saved headers are backed up first; the previous version is kept for --rollback.
+set -uo pipefail
+
+REPO=https://github.com/storytold/wordcraft
+FORK_RAW=https://raw.githubusercontent.com/mrichman45/wordcraft-plus/plus/packaging/arch
+PKG=artcraft-wordcraft-custom
+BUILDER=wcbuild
+BHOME=/var/lib/wordcraft-build
+DIR=$BHOME/build
+KEEP=$BHOME/installed
+ICON=ai.storyteller.wordcraft
+mode=${1:-}
+
+say() { echo "wordcraft-autoupdate: $*"; }
+
+# A desktop notification for everyone logged in to a graphical session.
+notify() {
+  local s u uid
+  for s in $(loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}'); do
+    [[ $(loginctl show-session "$s" -p Type --value 2>/dev/null) =~ ^(wayland|x11)$ ]] || continue
+    u=$(loginctl show-session "$s" -p Name --value 2>/dev/null); [[ -n $u ]] || continue
+    uid=$(id -u "$u" 2>/dev/null) || continue
+    [[ -S /run/user/$uid/bus ]] || continue
+    runuser -u "$u" -- env DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+      notify-send -a "WordCraft" -i "$ICON" "$1" "$2" 2>/dev/null || true
+  done
+}
+
+as_builder() { runuser -u "$BUILDER" -- env HOME="$BHOME" "$@"; }
+
+wait_for_pacman() {
+  for _ in $(seq 1 120); do [[ -e /var/lib/pacman/db.lck ]] || return 0; sleep 30; done
+  say "pacman is busy; trying again next time"; exit 0
+}
+
+[[ $EUID -eq 0 ]] || { echo "Run as root, or use wordcraft-update."; exit 1; }
+install -d -m 755 "$KEEP"
+
+if [[ $mode == --rollback ]]; then
+  prev=$(find "$KEEP/previous" -maxdepth 1 -name "$PKG-*.pkg.tar.zst" 2>/dev/null | head -1)
+  [[ -n $prev ]] || { say "no earlier version kept yet"; exit 1; }
+  wait_for_pacman
+  say "putting back $(basename "$prev")"
+  pacman -U --noconfirm "$prev" || exit 1
+  notify "WordCraft rolled back" "The version from before the last update is back. Restart WordCraft."
+  exit 0
+fi
+
+latest=$(git ls-remote --tags --refs "$REPO" 'v*' 2>/dev/null \
+  | sed -n 's#.*refs/tags/v\([0-9]\+\.[0-9]\+\.[0-9]\+\)$#\1#p' | sort -V | tail -1)
+[[ -n $latest ]] || { say "couldn't reach GitHub; trying again next time"; exit 0; }
+installed=$(pacman -Q "$PKG" 2>/dev/null | awk '{print $2}' | sed 's/^[0-9]*://; s/-[0-9]*$//')
+say "newest WordCraft release: $latest, installed: ${installed:-none}"
+
+newer=0
+if [[ -z $installed ]]; then newer=1
+elif [[ $latest != "$installed" && $(printf '%s\n%s\n' "$installed" "$latest" | sort -V | tail -1) == "$latest" ]]; then newer=1
+fi
+if [[ $mode == --check ]]; then
+  (( newer )) && say "update available: $latest" || say "up to date"
+  exit 0
+fi
+if (( ! newer )) && [[ $mode != --force ]]; then say "up to date"; exit 0; fi
+
+wait_for_pacman
+
+# What the build needs: the tools, a Rust compiler, and the build user with its folder.
+pacman -S --needed --noconfirm base-devel git clang pkgconf libnotify >/dev/null || { say "couldn't install build tools"; exit 1; }
+pacman -Qq rust >/dev/null 2>&1 || pacman -Qq rustup >/dev/null 2>&1 || pacman -S --needed --noconfirm rust >/dev/null
+id "$BUILDER" >/dev/null 2>&1 || systemd-sysusers
+install -d -o "$BUILDER" -g "$BUILDER" -m 755 "$BHOME" "$DIR"
+if pacman -Qq rustup >/dev/null 2>&1; then
+  grep -q stable < <(as_builder rustup toolchain list 2>/dev/null) || as_builder rustup default stable >/dev/null 2>&1
+fi
+
+# The newest packaging from the fork (fixes to it arrive this way); the installed copy otherwise.
+as_builder curl -fsSL -o "$DIR/PKGBUILD.new" "$FORK_RAW/PKGBUILD" && as_builder mv "$DIR/PKGBUILD.new" "$DIR/PKGBUILD" \
+  || install -o "$BUILDER" -g "$BUILDER" -m 644 /usr/share/wordcraft-custom/PKGBUILD "$DIR/PKGBUILD"
+as_builder sed -i "s/^_tag=.*/_tag=v$latest/; s/^pkgver=.*/pkgver=$latest/; s/^pkgrel=.*/pkgrel=1/" "$DIR/PKGBUILD"
+
+notify "Updating WordCraft" "WordCraft $latest is out. Building it with your fixes in the background (about 25 minutes)."
+say "building $latest with the custom fixes, then checking them…"
+start=$SECONDS
+cd "$DIR" || exit 1
+if ! as_builder nice -n 19 ionice -c 3 makepkg -Cf --noconfirm 2>&1 | tee "$BHOME/last-build.log" | grep --line-buffered '^==>'; then :; fi
+pkgfile=$(as_builder makepkg --packagelist 2>/dev/null | head -1)
+if ! grep -q "Finished making" "$BHOME/last-build.log" || [[ ! -f $pkgfile ]]; then
+  tail -25 "$BHOME/last-build.log"
+  if grep -q "changes the same code as your custom fixes" "$BHOME/last-build.log"; then
+    notify "WordCraft update held back" "WordCraft $latest clashes with your fixes, so it wasn't installed. Your current version still works."
+  elif grep -q "failed their checks" "$BHOME/last-build.log"; then
+    notify "WordCraft update held back" "Your fixes didn't pass their checks on WordCraft $latest, so it wasn't installed. Your current version still works."
+  else
+    notify "WordCraft update failed" "Your current version still works. Details: $BHOME/last-build.log"
+  fi
+  exit 1
+fi
+
+# Back up every user's saved headers and footers before installing.
+for g in /home/*/.config/wordcraft/header-footer-gallery.json; do
+  [[ -f $g ]] && cp -p "$g" "${g%.json}.before-update.json"
+done
+
+say "installing $(basename "$pkgfile")"
+if pacman -U --noconfirm "$pkgfile"; then
+  # Keep this package for the next --rollback, and the one it replaced as "previous".
+  install -d -m 755 "$KEEP/current" "$KEEP/previous"
+  if compgen -G "$KEEP/current/*.pkg.tar.zst" >/dev/null; then
+    rm -f "$KEEP/previous/"*.pkg.tar.zst
+    mv "$KEEP/current/"*.pkg.tar.zst "$KEEP/previous/"
+  fi
+  cp "$pkgfile" "$KEEP/current/"
+  mins=$(( (SECONDS - start) / 60 ))
+  say "installed WordCraft $latest with the custom fixes in $mins min"
+  notify "WordCraft $latest installed" "With your fixes. Restart WordCraft to use it."
+  # Keep the downloaded source (faster next time), drop the build output (several GB).
+  rm -rf "$DIR/src" "$DIR/pkg"
+  find "$DIR" -maxdepth 1 -name "$PKG-*.pkg.tar.zst" -delete
+else
+  notify "WordCraft update failed" "It built but didn't install. Your current version still works."
+  exit 1
+fi

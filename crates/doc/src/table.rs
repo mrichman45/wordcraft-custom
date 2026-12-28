@@ -256,7 +256,7 @@ impl Table {
                 p.mark = mark;
             }
         }
-        // WordCraft Plus: the paragraph formatting comes along too, as in Word: a new row's cells
+        // Custom fix: the paragraph formatting comes along too, as in Word: a new row's cells
         // keep the source cells' style, alignment, indents and spacing (a table converted from a
         // PDF has its own "Table Paragraph" ones), never a tracked change, page break, drop cap or
         // frame. A separate step, so it leaves WordCraft's own font code above untouched.

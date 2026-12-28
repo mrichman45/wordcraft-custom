@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Update WordCraft now (right-click WordCraft › Update WordCraft). Runs the same updater as the
+# daily automatic one, so the same protections apply.
+#   wordcraft-update            update if a newer WordCraft release exists
+#   wordcraft-update --force    rebuild the newest release anyway
+#   wordcraft-update --check    just say whether one exists
+#   wordcraft-update --rollback put back the version installed before the last update
+set -uo pipefail
+
+# Started from the app menu (no terminal): reopen in one, for the password and the progress.
+if [[ ! -t 0 && -z ${WORDCRAFT_UPDATE_IN_TERM:-} ]]; then
+  export WORDCRAFT_UPDATE_IN_TERM=1
+  for t in xdg-terminal-exec konsole kitty alacritty foot wezterm gnome-terminal xterm; do
+    command -v "$t" >/dev/null || continue
+    case $t in
+      gnome-terminal) exec "$t" -- "$0" "$@" ;;
+      wezterm)        exec "$t" start -- "$0" "$@" ;;
+      *)              exec "$t" -e "$0" "$@" ;;
+    esac
+  done
+  notify-send -a WordCraft "WordCraft update" "No terminal found. Run wordcraft-update in a terminal." 2>/dev/null
+  exit 1
+fi
+
+sudo /usr/lib/wordcraft-custom/wordcraft-autoupdate "$@"
+status=$?
+[[ -n ${WORDCRAFT_UPDATE_IN_TERM:-} ]] && read -rp $'\nPress Enter to close… ' _
+exit $status
